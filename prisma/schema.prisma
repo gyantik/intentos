@@ -1,0 +1,30 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum TransactionStatus {
+  SUCCESS
+  FAILED
+  PENDING
+}
+
+model Transaction {
+  id            String            @id @default(cuid())
+  reference     String            @unique
+  customerName  String
+  customerEmail String
+  amount        Decimal           @db.Decimal(10, 2)
+  currency      String            @default("INR")
+  status        TransactionStatus
+  paymentMethod String
+  failureReason String?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  @@index([status, createdAt])
+}
