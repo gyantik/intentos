@@ -28,3 +28,21 @@ model Transaction {
 
   @@index([status, createdAt])
 }
+enum ActivityStatus {
+  SUCCESS
+  FAILED
+  PENDING
+}
+
+model ActivityLog {
+  id          String         @id @default(cuid())
+  action      String
+  description String
+  status      ActivityStatus @default(SUCCESS)
+  entityType  String?
+  entityId    String?
+  createdAt   DateTime       @default(now())
+
+  @@index([createdAt])
+  @@index([status, createdAt])
+}

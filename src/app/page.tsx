@@ -1,69 +1,433 @@
-import Image from "next/image";
 
-export default function Home() {
+import prisma from "@/lib/prisma";
+import Link from "next/link";
+
+const STATUSES = ["SUCCESS", "FAILED", "PENDING"] as const;
+type Status = (typeof STATUSES)[number];
+
+const formatINR = (amount: number) =>
+  new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    maximumFractionDigits: 0,
+  }).format(amount);
+
+export default async function Home({
+  searchParams,
+}: {
+  searchParams: Promise<{
+    status?: string;
+    q?: string;
+    from?: string;
+  }>;
+}) {
+  // Read filters from the URL
+  const params = await searchParams;
+
+  const status = STATUSES.find(
+    (s) => s === params.status
+  ) as Status | undefined;
+
+  const searchQuery = params.q?.trim();
+  const exportParams = new URLSearchParams();
+
+if (status) exportParams.set("status", status);
+if (searchQuery) exportParams.set("q", searchQuery);
+if (params.from) exportParams.set("from", params.from);
+
+const exportHref = `/api/transactions/export?${exportParams.toString()}`;
+
+  const validDate =
+    params.from &&
+    /^\d{4}-\d{2}-\d{2}$/.test(params.from) &&
+    !Number.isNaN(
+      new Date(`${params.from}T00:00:00`).getTime()
+    )
+      ? new Date(`${params.from}T00:00:00`)
+      : undefined;
+
+  // Build database filters
+  const where = {
+    ...(status && { status }),
+    ...(validDate && {
+      createdAt: {
+        gte: validDate,
+      },
+    }),
+    ...(searchQuery && {
+      OR: [
+        {
+          reference: {
+            contains: searchQuery,
+            mode: "insensitive" as const,
+          },
+        },
+        {
+          customerName: {
+            contains: searchQuery,
+            mode: "insensitive" as const,
+          },
+        },
+      ],
+    }),
+  };
+
+  // Fetch statistics and transactions directly from database
+  const [
+    total,
+    successCount,
+    failedCount,
+    revenue,
+    transactions,
+  ] = await Promise.all([
+    prisma.transaction.count(),
+
+    prisma.transaction.count({
+      where: { status: "SUCCESS" },
+    }),
+
+    prisma.transaction.count({
+      where: { status: "FAILED" },
+    }),
+
+    prisma.transaction.aggregate({
+      _sum: {
+        amount: true,
+      },
+      where: {
+        status: "SUCCESS",
+      },
+    }),
+
+    prisma.transaction.findMany({
+      where,
+      orderBy: {
+        createdAt: "desc",
+      },
+      take: 20,
+    }),
+  ]);
+
+  const totalRevenue = Number(revenue._sum.amount ?? 0);
+
+  const stats = [
+    {
+      title: "Total Transactions",
+      value: total,
+      color: "text-blue-600",
+      symbol: "↗",
+    },
+    {
+      title: "Successful Payments",
+      value: successCount,
+      color: "text-green-600",
+      symbol: "✓",
+    },
+    {
+      title: "Failed Payments",
+      value: failedCount,
+      color: "text-red-600",
+      symbol: "!",
+    },
+    {
+      title: "Total Revenue",
+      value: formatINR(totalRevenue),
+      color: "text-purple-600",
+      symbol: "₹",
+    },
+  ];
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
+    <div className="min-h-screen bg-slate-50 text-slate-900">
+      <div className="flex min-h-screen">
+
+        {/* Sidebar */}
+        <aside className="hidden w-64 shrink-0 border-r border-slate-200 bg-white p-6 md:block">
+          <h1 className="text-2xl font-bold tracking-tight text-blue-700">
+            IntentOS<span className="text-slate-900">.</span>
           </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+
+          <p className="mt-2 text-xs text-slate-400">
+            INTELLIGENT PAYMENT MANAGEMENT
           </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
+
+          <nav className="mt-10 space-y-2">
+            <Link
+              href="/"
+              className="block rounded-lg bg-blue-50 px-4 py-3 font-semibold text-blue-700"
+            >
+              ▦ &nbsp; Overview
+            </Link>
+
+            <Link
+              href="/transactions"
+              className="block rounded-lg px-4 py-3 text-slate-500 hover:bg-slate-50"
+            >
+              ⇄ &nbsp; Transactions
+            </Link>
+
+            <Link
+              href="/logs"
+              className="block rounded-lg px-4 py-3 text-slate-500 hover:bg-slate-50"
+            >
+              ◷ &nbsp; Activity Logs
+            </Link>
+          </nav>
+
+          <div className="mt-16 rounded-xl bg-slate-50 p-4">
+            <p className="text-sm font-semibold">
+              AI Assistant
+            </p>
+
+            <p className="mt-1 text-xs text-slate-500">
+              Your intelligent workflow assistant is coming soon.
+            </p>
+
+            <span className="mt-3 inline-block rounded-full bg-blue-100 px-3 py-1 text-xs font-medium text-blue-700">
+              Coming soon
+            </span>
+          </div>
+        </aside>
+
+        {/* Main Content */}
+        <main className="min-w-0 flex-1 p-5 md:p-10">
+
+          <header>
+            <p className="text-sm text-slate-500">
+              Payment Management
+            </p>
+
+            <h2 className="mt-1 text-2xl font-bold md:text-3xl">
+              Dashboard Overview
+            </h2>
+          </header>
+
+          {/* AI Command Area */}
+          <section className="mt-8 rounded-2xl bg-gradient-to-r from-blue-700 to-indigo-700 p-6 text-white shadow-sm md:p-8">
+            <p className="text-sm font-medium text-blue-100">
+              INTENTOS AI ASSISTANT
+            </p>
+
+            <h3 className="mt-3 text-xl font-bold md:text-2xl">
+              What would you like to do today?
+            </h3>
+
+            <p className="mt-2 text-sm text-blue-100">
+              Manage your transactions using simple natural language.
+            </p>
+
+            <div className="mt-5 flex flex-col gap-3 rounded-xl bg-white p-2 sm:flex-row">
+              <input
+                disabled
+                placeholder="Example: Find failed payments from November..."
+                className="min-w-0 flex-1 px-3 py-3 text-sm text-slate-800 outline-none"
+              />
+
+              <button
+                disabled
+                className="rounded-lg bg-blue-700 px-6 py-3 text-sm font-semibold text-white opacity-60"
+              >
+                Ask IntentOS →
+              </button>
+            </div>
+
+            <p className="mt-3 text-xs text-blue-100">
+              AI-powered commands will be enabled in a later development stage.
+            </p>
+          </section>
+
+          {/* Statistics */}
+          <section className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            {stats.map((stat) => (
+              <div
+                key={stat.title}
+                className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
+              >
+                <div className="flex items-center justify-between">
+                  <p className="text-sm text-slate-500">
+                    {stat.title}
+                  </p>
+
+                  <span className={`text-xl font-bold ${stat.color}`}>
+                    {stat.symbol}
+                  </span>
+                </div>
+
+                <p className="mt-4 text-2xl font-bold">
+                  {stat.value}
+                </p>
+              </div>
+            ))}
+          </section>
+
+          {/* Transactions Table */}
+          <section className="mt-8 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-5">
+              <div>
+                <h3 className="font-bold">
+                  Recent Transactions
+                </h3>
+
+                <p className="mt-1 text-xs text-slate-500">
+                  Live records from your Neon database
+                </p>
+              </div>
+
+              <span className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-medium text-slate-600">
+                Showing {transactions.length} of {total} records<div className="flex items-center justify-between mb-4">
+  <p className="text-sm text-gray-500">
+    Showing {transactions.length} of {total} records
+  </p>
+
+  <a
+    href={exportHref}
+    className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 transition"
+  >
+    Export CSV ↓
+  </a>
+</div>              </span>
+            </div>
+
+            {/* URL-based Filter Form */}
+            <form
+  action="/api/logs/search"
+  method="GET"
+  className="flex flex-wrap gap-3 border-b border-slate-200 p-5"
+>
+              <select
+                name="status"
+                defaultValue={status ?? ""}
+                className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              >
+                <option value="">All statuses</option>
+                <option value="SUCCESS">Success</option>
+                <option value="FAILED">Failed</option>
+                <option value="PENDING">Pending</option>
+              </select>
+
+              <input
+                name="q"
+                defaultValue={params.q ?? ""}
+                placeholder="Search reference or customer"
+                className="min-w-[180px] flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              />
+
+              <input
+                type="date"
+                name="from"
+                defaultValue={params.from ?? ""}
+                className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              />
+
+              <button
+                type="submit"
+                className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800"
+              >
+                Apply Filters
+              </button>
+
+              <Link
+                href="/"
+                className="rounded-lg border border-slate-200 px-4 py-2 text-sm text-slate-600 hover:bg-slate-50"
+              >
+                Clear
+              </Link>
+            </form>
+
+            {/* Table */}
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[900px] text-left text-sm">
+
+                <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+                  <tr>
+                    <th className="px-5 py-4">Reference</th>
+                    <th className="px-5 py-4">Customer</th>
+                    <th className="px-5 py-4">Amount</th>
+                    <th className="px-5 py-4">Method</th>
+                    <th className="px-5 py-4">Date</th>
+                    <th className="px-5 py-4">Status</th>
+                    <th className="px-5 py-4">Failure Reason</th>
+                  </tr>
+                </thead>
+
+                <tbody className="divide-y divide-slate-100">
+                  {transactions.map((transaction) => (
+                    <tr
+                      key={transaction.id}
+                      className="hover:bg-slate-50"
+                    >
+                      <td className="px-5 py-4 font-medium text-blue-700">
+                        <Link
+                          href={`/transactions/${transaction.id}`}
+                          className="hover:underline"
+                        >
+                          {transaction.reference}
+                        </Link>
+                      </td>
+
+                      <td className="px-5 py-4">
+                        <p className="font-medium">
+                          {transaction.customerName}
+                        </p>
+
+                        <p className="mt-1 text-xs text-slate-400">
+                          {transaction.customerEmail}
+                        </p>
+                      </td>
+
+                      <td className="px-5 py-4 font-semibold">
+                        {formatINR(Number(transaction.amount))}
+                      </td>
+
+                      <td className="px-5 py-4 text-slate-600">
+                        {transaction.paymentMethod.replace("_", " ")}
+                      </td>
+
+                      <td className="px-5 py-4 text-slate-600">
+                        {transaction.createdAt.toLocaleDateString("en-IN")}
+                      </td>
+
+                      <td className="px-5 py-4">
+                        <span
+                          className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                            transaction.status === "SUCCESS"
+                              ? "bg-green-100 text-green-700"
+                              : transaction.status === "FAILED"
+                              ? "bg-red-100 text-red-700"
+                              : "bg-amber-100 text-amber-700"
+                          }`}
+                        >
+                          {transaction.status}
+                        </span>
+                      </td>
+
+                      <td className="px-5 py-4 text-xs text-slate-500">
+                        {transaction.failureReason ?? "—"}
+                      </td>
+                    </tr>
+                  ))}
+
+                  {transactions.length === 0 && (
+                    <tr>
+                      <td
+                        colSpan={7}
+                        className="px-5 py-10 text-center text-slate-500"
+                      >
+                        No transactions found. Try changing your filters.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <footer className="mt-8 text-center text-xs text-slate-400">
+            IntentOS · Intelligent Payment Management
+          </footer>
+        </main>
+      </div>
     </div>
   );
 }
