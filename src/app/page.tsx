@@ -1,4 +1,4 @@
-
+import AICommandPanel from "@/components/AICommandPanel";
 import prisma from "@/lib/prisma";
 import Link from "next/link";
 
@@ -180,12 +180,12 @@ const exportHref = `/api/transactions/export?${exportParams.toString()}`;
             </p>
 
             <p className="mt-1 text-xs text-slate-500">
-              Your intelligent workflow assistant is coming soon.
+              Your AI-powered transaction assistant is ready.
             </p>
 
-            <span className="mt-3 inline-block rounded-full bg-blue-100 px-3 py-1 text-xs font-medium text-blue-700">
-              Coming soon
-            </span>
+           <span className="mt-3 inline-block rounded-full bg-green-100 px-3 py-1 text-xs font-medium text-green-700">
+  AI Active
+</span>
           </div>
         </aside>
 
@@ -202,39 +202,8 @@ const exportHref = `/api/transactions/export?${exportParams.toString()}`;
             </h2>
           </header>
 
-          {/* AI Command Area */}
-          <section className="mt-8 rounded-2xl bg-gradient-to-r from-blue-700 to-indigo-700 p-6 text-white shadow-sm md:p-8">
-            <p className="text-sm font-medium text-blue-100">
-              INTENTOS AI ASSISTANT
-            </p>
-
-            <h3 className="mt-3 text-xl font-bold md:text-2xl">
-              What would you like to do today?
-            </h3>
-
-            <p className="mt-2 text-sm text-blue-100">
-              Manage your transactions using simple natural language.
-            </p>
-
-            <div className="mt-5 flex flex-col gap-3 rounded-xl bg-white p-2 sm:flex-row">
-              <input
-                disabled
-                placeholder="Example: Find failed payments from November..."
-                className="min-w-0 flex-1 px-3 py-3 text-sm text-slate-800 outline-none"
-              />
-
-              <button
-                disabled
-                className="rounded-lg bg-blue-700 px-6 py-3 text-sm font-semibold text-white opacity-60"
-              >
-                Ask IntentOS →
-              </button>
-            </div>
-
-            <p className="mt-3 text-xs text-blue-100">
-              AI-powered commands will be enabled in a later development stage.
-            </p>
-          </section>
+         {/* AI Command Area */}
+<AICommandPanel />
 
           {/* Statistics */}
           <section className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">

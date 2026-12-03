@@ -1,0 +1,250 @@
+
+"use client";
+
+import { useState } from "react";
+
+type Transaction = {
+  id: string;
+  reference: string;
+  customerName: string;
+  customerEmail: string;
+  amount: string;
+  currency: string;
+  status: string;
+  paymentMethod: string;
+  failureReason: string | null;
+  createdAt: string;
+};
+
+type AIResponse = {
+  success: boolean;
+  originalCommand: string;
+  interpretation: {
+    intent: string;
+    filters: {
+      status: string | null;
+      customer: string | null;
+      from: string | null;
+      to: string | null;
+    };
+    actions: string[];
+    explanation: string;
+  };
+  results: {
+    total: number;
+    transactions: Transaction[];
+  };
+  report: {
+    available: boolean;
+    downloadUrl: string | null;
+    filename: string | null;
+  };
+};
+
+const formatINR = (amount: number) =>
+  new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    maximumFractionDigits: 0,
+  }).format(amount);
+
+export default function AICommandPanel() {
+  const [command, setCommand] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [response, setResponse] = useState<AIResponse | null>(null);
+
+  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+
+    if (!command.trim() || loading) return;
+
+    setLoading(true);
+    setError("");
+    setResponse(null);
+
+    try {
+      const res = await fetch("/api/ai", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          command: command.trim(),
+        }),
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        throw new Error(data.error || "Something went wrong.");
+      }
+
+      setResponse(data);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to process your command."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <section className="mt-8 rounded-2xl bg-gradient-to-r from-blue-700 to-indigo-700 p-6 text-white shadow-sm md:p-8">
+      <p className="text-sm font-medium text-blue-100">
+        INTENTOS AI ASSISTANT
+      </p>
+
+      <h3 className="mt-3 text-xl font-bold md:text-2xl">
+        What would you like to do today?
+      </h3>
+
+      <p className="mt-2 text-sm text-blue-100">
+        Manage your transactions using simple natural language.
+      </p>
+
+      <form
+        onSubmit={handleSubmit}
+        className="mt-5 flex flex-col gap-3 rounded-xl bg-white p-2 sm:flex-row"
+      >
+        <input
+          value={command}
+          onChange={(e) => setCommand(e.target.value)}
+          placeholder="Example: Find failed payments from November..."
+          className="min-w-0 flex-1 px-3 py-3 text-sm text-slate-800 outline-none"
+        />
+
+        <button
+          type="submit"
+          disabled={loading || !command.trim()}
+          className="rounded-lg bg-blue-700 px-6 py-3 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {loading ? "Processing..." : "Ask IntentOS →"}
+        </button>
+      </form>
+
+      <p className="mt-3 text-xs text-blue-100">
+        Try: Find failed payments from November and generate a report.
+      </p>
+
+      {error && (
+        <div className="mt-5 rounded-lg bg-red-100 p-4 text-sm text-red-800">
+          {error}
+        </div>
+      )}
+
+      {response && (
+        <div className="mt-6 space-y-5 rounded-xl bg-white p-5 text-slate-900">
+          <div>
+            <h4 className="font-bold text-lg">
+              AI Command Results
+            </h4>
+            <p className="mt-1 text-sm text-slate-500">
+              {response.interpretation.explanation}
+            </p>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="rounded-lg bg-slate-50 p-3">
+              <p className="text-xs text-slate-500">Intent</p>
+              <p className="mt-1 font-semibold text-sm">
+                {response.interpretation.intent}
+              </p>
+            </div>
+
+            <div className="rounded-lg bg-slate-50 p-3">
+              <p className="text-xs text-slate-500">Status filter</p>
+              <p className="mt-1 font-semibold text-sm">
+                {response.interpretation.filters.status ?? "All"}
+              </p>
+            </div>
+
+            <div className="rounded-lg bg-slate-50 p-3">
+              <p className="text-xs text-slate-500">Matching transactions</p>
+              <p className="mt-1 font-semibold text-sm">
+                {response.results.total}
+              </p>
+            </div>
+          </div>
+
+          <div>
+            <h5 className="font-semibold mb-3">
+              Matching Transactions
+            </h5>
+
+            {response.results.transactions.length > 0 ? (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[600px] text-sm text-left">
+                  <thead className="bg-slate-50 text-slate-500">
+                    <tr>
+                      <th className="p-3">Reference</th>
+                      <th className="p-3">Customer</th>
+                      <th className="p-3">Amount</th>
+                      <th className="p-3">Status</th>
+                    </tr>
+                  </thead>
+
+                  <tbody className="divide-y divide-slate-100">
+                    {response.results.transactions.map((transaction) => (
+                      <tr key={transaction.id}>
+                        <td className="p-3 font-medium">
+                          {transaction.reference}
+                        </td>
+                        <td className="p-3">
+                          {transaction.customerName}
+                        </td>
+                        <td className="p-3">
+                          {formatINR(Number(transaction.amount))}
+                        </td>
+                        <td className="p-3">
+                          <span
+                            className={`rounded-full px-2 py-1 text-xs font-semibold ${
+                              transaction.status === "FAILED"
+                                ? "bg-red-100 text-red-700"
+                                : transaction.status === "SUCCESS"
+                                ? "bg-green-100 text-green-700"
+                                : "bg-amber-100 text-amber-700"
+                            }`}
+                          >
+                            {transaction.status}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="text-sm text-slate-500">
+                No matching transactions found.
+              </p>
+            )}
+          </div>
+
+          {response.report.available && response.report.downloadUrl && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-green-200 bg-green-50 p-4">
+              <div>
+                <p className="font-semibold text-green-800">
+                  Your report is ready
+                </p>
+                <p className="mt-1 text-xs text-green-700">
+                  {response.report.filename}
+                </p>
+              </div>
+
+              <a
+                href={response.report.downloadUrl}
+                className="rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800"
+              >
+                Download Report ↓
+              </a>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}

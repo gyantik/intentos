@@ -4,34 +4,77 @@ import prisma from "@/lib/prisma";
 
 const STATUSES = ["SUCCESS", "FAILED", "PENDING"] as const;
 
+function parseDate(value: string | null) {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return undefined;
+  }
+
+  const date = new Date(`${value}T00:00:00.000Z`);
+
+  if (
+    isNaN(date.getTime()) ||
+    date.toISOString().slice(0, 10) !== value
+  ) {
+    return undefined;
+  }
+
+  return date;
+}
+
 export async function GET(request: NextRequest) {
   try {
     const searchParams = request.nextUrl.searchParams;
 
     const rawStatus = searchParams.get("status");
     const q = searchParams.get("q")?.trim();
-    const from = searchParams.get("from");
+    const from = parseDate(searchParams.get("from"));
+    const to = parseDate(searchParams.get("to"));
 
     const status = STATUSES.find((s) => s === rawStatus);
 
-    const validDate =
-      from && /^\d{4}-\d{2}-\d{2}$/.test(from)
-        ? new Date(`${from}T00:00:00`)
-        : undefined;
+    const dateFilter: {
+      gte?: Date;
+      lt?: Date;
+    } = {};
+
+    if (from) {
+      dateFilter.gte = from;
+    }
+
+    if (to) {
+      const endDate = new Date(to);
+      endDate.setUTCDate(endDate.getUTCDate() + 1);
+      dateFilter.lt = endDate;
+    }
 
     const where = {
       ...(status ? { status } : {}),
       ...(q
         ? {
             OR: [
-              { customerName: { contains: q, mode: "insensitive" as const } },
-              { customerEmail: { contains: q, mode: "insensitive" as const } },
-              { reference: { contains: q, mode: "insensitive" as const } },
+              {
+                customerName: {
+                  contains: q,
+                  mode: "insensitive" as const,
+                },
+              },
+              {
+                customerEmail: {
+                  contains: q,
+                  mode: "insensitive" as const,
+                },
+              },
+              {
+                reference: {
+                  contains: q,
+                  mode: "insensitive" as const,
+                },
+              },
             ],
           }
         : {}),
-      ...(validDate && !isNaN(validDate.getTime())
-        ? { createdAt: { gte: validDate } }
+      ...(Object.keys(dateFilter).length > 0
+        ? { createdAt: dateFilter }
         : {}),
     };
 
@@ -39,14 +82,15 @@ export async function GET(request: NextRequest) {
       where,
       orderBy: { createdAt: "desc" },
     });
+
     await prisma.activityLog.create({
-  data: {
-    action: "CSV_EXPORT",
-    description: `Exported ${transactions.length} transactions to CSV`,
-    status: "SUCCESS",
-    entityType: "TRANSACTION",
-  },
-});
+      data: {
+        action: "CSV_EXPORT",
+        description: `Exported ${transactions.length} transactions to CSV`,
+        status: "SUCCESS",
+        entityType: "TRANSACTION",
+      },
+    });
 
     const escapeCSV = (value: unknown) =>
       `"${String(value ?? "").replace(/"/g, '""')}"`;
