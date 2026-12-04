@@ -1,3 +1,4 @@
+
 import AICommandPanel from "@/components/AICommandPanel";
 import prisma from "@/lib/prisma";
 import Link from "next/link";
@@ -21,7 +22,6 @@ export default async function Home({
     from?: string;
   }>;
 }) {
-  // Read filters from the URL
   const params = await searchParams;
 
   const status = STATUSES.find(
@@ -29,13 +29,14 @@ export default async function Home({
   ) as Status | undefined;
 
   const searchQuery = params.q?.trim();
+
   const exportParams = new URLSearchParams();
 
-if (status) exportParams.set("status", status);
-if (searchQuery) exportParams.set("q", searchQuery);
-if (params.from) exportParams.set("from", params.from);
+  if (status) exportParams.set("status", status);
+  if (searchQuery) exportParams.set("q", searchQuery);
+  if (params.from) exportParams.set("from", params.from);
 
-const exportHref = `/api/transactions/export?${exportParams.toString()}`;
+  const exportHref = `/api/transactions/export?${exportParams.toString()}`;
 
   const validDate =
     params.from &&
@@ -46,7 +47,6 @@ const exportHref = `/api/transactions/export?${exportParams.toString()}`;
       ? new Date(`${params.from}T00:00:00`)
       : undefined;
 
-  // Build database filters
   const where = {
     ...(status && { status }),
     ...(validDate && {
@@ -72,12 +72,18 @@ const exportHref = `/api/transactions/export?${exportParams.toString()}`;
     }),
   };
 
-  // Fetch statistics and transactions directly from database
+  // Get dashboard statistics and chart data.
+  const thirtyDaysAgo = new Date();
+  thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+
   const [
     total,
     successCount,
     failedCount,
+    pendingCount,
     revenue,
+    allMethods,
+    failedTransactions,
     transactions,
   ] = await Promise.all([
     prisma.transaction.count(),
@@ -90,12 +96,38 @@ const exportHref = `/api/transactions/export?${exportParams.toString()}`;
       where: { status: "FAILED" },
     }),
 
+    prisma.transaction.count({
+      where: { status: "PENDING" },
+    }),
+
     prisma.transaction.aggregate({
       _sum: {
         amount: true,
       },
       where: {
         status: "SUCCESS",
+      },
+    }),
+
+    prisma.transaction.groupBy({
+      by: ["paymentMethod"],
+      _count: {
+        _all: true,
+      },
+    }),
+
+    prisma.transaction.findMany({
+      where: {
+        status: "FAILED",
+        createdAt: {
+          gte: thirtyDaysAgo,
+        },
+      },
+      select: {
+        createdAt: true,
+      },
+      orderBy: {
+        createdAt: "asc",
       },
     }),
 
@@ -109,6 +141,11 @@ const exportHref = `/api/transactions/export?${exportParams.toString()}`;
   ]);
 
   const totalRevenue = Number(revenue._sum.amount ?? 0);
+
+  const successRate =
+    total > 0
+      ? Math.round((successCount / total) * 100)
+      : 0;
 
   const stats = [
     {
@@ -136,6 +173,51 @@ const exportHref = `/api/transactions/export?${exportParams.toString()}`;
       symbol: "₹",
     },
   ];
+
+  // Prepare payment method chart data.
+  const methodData = allMethods
+    .map((item) => ({
+      method: item.paymentMethod.replace("_", " "),
+      count: item._count._all,
+      percentage:
+        total > 0
+          ? Math.round((item._count._all / total) * 100)
+          : 0,
+    }))
+    .sort((a, b) => b.count - a.count);
+
+  const maxMethodCount = Math.max(
+    ...methodData.map((item) => item.count),
+    1
+  );
+
+  // Group failed payments by date for the trend chart.
+  const trendMap = new Map<string, number>();
+
+  failedTransactions.forEach((transaction) => {
+    const date = transaction.createdAt.toISOString().slice(0, 10);
+
+    trendMap.set(date, (trendMap.get(date) ?? 0) + 1);
+  });
+
+  const trendData = Array.from(trendMap.entries()).map(
+    ([date, count]) => ({
+      date,
+      label: new Date(`${date}T00:00:00`).toLocaleDateString(
+        "en-IN",
+        {
+          day: "numeric",
+          month: "short",
+        }
+      ),
+      count,
+    })
+  );
+
+  const maxTrendCount = Math.max(
+    ...trendData.map((item) => item.count),
+    1
+  );
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
@@ -175,23 +257,20 @@ const exportHref = `/api/transactions/export?${exportParams.toString()}`;
           </nav>
 
           <div className="mt-16 rounded-xl bg-slate-50 p-4">
-            <p className="text-sm font-semibold">
-              AI Assistant
-            </p>
+            <p className="text-sm font-semibold">AI Assistant</p>
 
             <p className="mt-1 text-xs text-slate-500">
               Your AI-powered transaction assistant is ready.
             </p>
 
-           <span className="mt-3 inline-block rounded-full bg-green-100 px-3 py-1 text-xs font-medium text-green-700">
-  AI Active
-</span>
+            <span className="mt-3 inline-block rounded-full bg-green-100 px-3 py-1 text-xs font-medium text-green-700">
+              AI Active
+            </span>
           </div>
         </aside>
 
         {/* Main Content */}
         <main className="min-w-0 flex-1 p-5 md:p-10">
-
           <header>
             <p className="text-sm text-slate-500">
               Payment Management
@@ -202,8 +281,8 @@ const exportHref = `/api/transactions/export?${exportParams.toString()}`;
             </h2>
           </header>
 
-         {/* AI Command Area */}
-<AICommandPanel />
+          {/* AI Command Area */}
+          <AICommandPanel />
 
           {/* Statistics */}
           <section className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -229,9 +308,180 @@ const exportHref = `/api/transactions/export?${exportParams.toString()}`;
             ))}
           </section>
 
+          {/* Visual Analytics */}
+          <section className="mt-8">
+            <div className="mb-4">
+              <h3 className="text-xl font-bold">
+                Visual Analytics
+              </h3>
+              <p className="mt-1 text-sm text-slate-500">
+                Insights calculated from your transaction database.
+              </p>
+            </div>
+
+            <div className="grid gap-5 xl:grid-cols-2">
+
+              {/* Transaction Status Chart */}
+              <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                <h4 className="font-bold">
+                  Transaction Status Distribution
+                </h4>
+
+                <p className="mt-1 text-xs text-slate-500">
+                  Overall payment status breakdown
+                </p>
+
+                <div className="mt-6 space-y-5">
+                  {[
+                    {
+                      label: "Successful",
+                      count: successCount,
+                      color: "bg-green-500",
+                    },
+                    {
+                      label: "Failed",
+                      count: failedCount,
+                      color: "bg-red-500",
+                    },
+                    {
+                      label: "Pending",
+                      count: pendingCount,
+                      color: "bg-amber-500",
+                    },
+                  ].map((item) => (
+                    <div key={item.label}>
+                      <div className="mb-2 flex justify-between text-sm">
+                        <span className="font-medium">
+                          {item.label}
+                        </span>
+                        <span className="text-slate-500">
+                          {item.count} (
+                          {total > 0
+                            ?((item.count / total) * 100).toFixed(1)
+                            : 0}
+                          %)
+                        </span>
+                      </div>
+
+                      <div className="h-3 overflow-hidden rounded-full bg-slate-100">
+                        <div
+                          className={`h-full rounded-full ${item.color}`}
+                          style={{
+                            width: `${
+                              total > 0
+                                ? (item.count / total) * 100
+                                : 0
+                            }%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="mt-6 rounded-lg bg-blue-50 p-4">
+                  <p className="text-sm text-blue-700">
+                    Overall Payment Success Rate
+                  </p>
+                  <p className="mt-1 text-2xl font-bold text-blue-900">
+                    {successRate}%
+                  </p>
+                </div>
+              </div>
+
+              {/* Payment Method Chart */}
+              <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                <h4 className="font-bold">
+                  Payment Method Breakdown
+                </h4>
+
+                <p className="mt-1 text-xs text-slate-500">
+                  Transactions by payment method
+                </p>
+
+                {methodData.length > 0 ? (
+                  <div className="mt-6 space-y-5">
+                    {methodData.map((item) => (
+                      <div key={item.method}>
+                        <div className="mb-2 flex justify-between text-sm">
+                          <span className="font-medium">
+                            {item.method}
+                          </span>
+                          <span className="text-slate-500">
+                            {item.count} ({item.percentage}%)
+                          </span>
+                        </div>
+
+                        <div className="h-3 overflow-hidden rounded-full bg-slate-100">
+                          <div
+                            className="h-full rounded-full bg-indigo-500"
+                            style={{
+                              width: `${
+                                (item.count / maxMethodCount) * 100
+                              }%`,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-6 text-sm text-slate-500">
+                    No payment method data available.
+                  </p>
+                )}
+              </div>
+
+              {/* Failed Payment Trend */}
+              <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm xl:col-span-2">
+                <h4 className="font-bold">
+                  Failed Payment Trend
+                </h4>
+
+                <p className="mt-1 text-xs text-slate-500">
+                  Failed transactions over the last 30 days
+                </p>
+
+                {trendData.length > 0 ? (
+                  <div className="mt-6 flex min-h-48 items-end gap-3 overflow-x-auto border-b border-slate-200 pb-2">
+                    {trendData.map((item) => (
+                      <div
+                        key={item.date}
+                        className="flex min-w-12 flex-1 flex-col items-center justify-end gap-2"
+                      >
+                        <span className="text-xs font-semibold text-slate-600">
+                          {item.count}
+                        </span>
+
+                        <div className="flex h-32 w-full items-end justify-center">
+                          <div
+                            className="w-full max-w-12 rounded-t-md bg-red-400"
+                            style={{
+                              height: `${
+                                (item.count / maxTrendCount) * 100
+                              }%`,
+                              minHeight: "8px",
+                            }}
+                          />
+                        </div>
+
+                        <span className="whitespace-nowrap text-xs text-slate-500">
+                          {item.label}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-6 rounded-lg bg-slate-50 p-5 text-sm text-slate-500">
+                    No failed transactions recorded in the last 30 days.
+                  </p>
+                )}
+              </div>
+            </div>
+          </section>
+
           {/* Transactions Table */}
           <section className="mt-8 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-5">
               <div>
                 <h3 className="font-bold">
@@ -243,27 +493,26 @@ const exportHref = `/api/transactions/export?${exportParams.toString()}`;
                 </p>
               </div>
 
-              <span className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-medium text-slate-600">
-                Showing {transactions.length} of {total} records<div className="flex items-center justify-between mb-4">
-  <p className="text-sm text-gray-500">
-    Showing {transactions.length} of {total} records
-  </p>
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-medium text-slate-600">
+                  Showing {transactions.length} of {total} records
+                </span>
 
-  <a
-    href={exportHref}
-    className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 transition"
-  >
-    Export CSV ↓
-  </a>
-</div>              </span>
+                <a
+                  href={exportHref}
+                  className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-700"
+                >
+                  Export CSV ↓
+                </a>
+              </div>
             </div>
 
             {/* URL-based Filter Form */}
             <form
-  action="/api/logs/search"
-  method="GET"
-  className="flex flex-wrap gap-3 border-b border-slate-200 p-5"
->
+              action="/api/logs/search"
+              method="GET"
+              className="flex flex-wrap gap-3 border-b border-slate-200 p-5"
+            >
               <select
                 name="status"
                 defaultValue={status ?? ""}
@@ -304,10 +553,9 @@ const exportHref = `/api/transactions/export?${exportParams.toString()}`;
               </Link>
             </form>
 
-            {/* Table */}
+            {/* Transactions Table */}
             <div className="overflow-x-auto">
               <table className="w-full min-w-[900px] text-left text-sm">
-
                 <thead className="bg-slate-50 text-xs uppercase text-slate-500">
                   <tr>
                     <th className="px-5 py-4">Reference</th>
