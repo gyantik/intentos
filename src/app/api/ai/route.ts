@@ -80,7 +80,7 @@ Rules:
 1. Never invent filters.
 2. Use YYYY-MM-DD for unambiguous dates.
 3. If the user requests a report, include EXPORT in actions.
-4. If the user requests failure analysis, include ANALYZE in actions.
+4. If the user requests failure analysis, use ANALYZE_FAILURES intent and include ANALYZE in actions.
 5. If unclear, use UNKNOWN.
 6. Never execute payments, refunds, or destructive actions.
 7. Return valid JSON only.
@@ -101,6 +101,13 @@ Rules:
 
     const result = JSON.parse(content);
     const filters = result.filters ?? {};
+    const actions = Array.isArray(result.actions) ? result.actions : [];
+
+    const shouldAnalyze =
+      result.intent === "ANALYZE_FAILURES" ||
+      actions.includes("ANALYZE");
+
+    const shouldExport = actions.includes("EXPORT");
 
     const where: any = {};
 
@@ -147,38 +154,118 @@ Rules:
       }
     }
 
+    // Failure analysis always examines FAILED transactions.
+    const analysisWhere = {
+      ...where,
+      status: "FAILED" as const,
+    };
+
+    const queryWhere = shouldAnalyze ? analysisWhere : where;
+
     const transactions = await prisma.transaction.findMany({
-      where,
+      where: queryWhere,
       orderBy: {
         createdAt: "desc",
       },
       take: 100,
     });
 
+    // Calculate failure statistics directly from the database.
+    let failureAnalysis = null;
+
+    if (shouldAnalyze) {
+      const [totalFailedPayments, amountResult, groupedReasons] =
+        await Promise.all([
+          prisma.transaction.count({
+            where: analysisWhere,
+          }),
+
+          prisma.transaction.aggregate({
+            where: analysisWhere,
+            _sum: {
+              amount: true,
+            },
+          }),
+
+          prisma.transaction.groupBy({
+            by: ["failureReason"],
+            where: analysisWhere,
+            _count: {
+              _all: true,
+            },
+            _sum: {
+              amount: true,
+            },
+          }),
+        ]);
+
+      const totalFailedAmount = Number(
+        amountResult._sum.amount ?? 0
+      );
+
+      const breakdown = groupedReasons
+        .map((group) => ({
+          reason: group.failureReason || "Unspecified",
+          count: group._count._all,
+          amount: Number(group._sum.amount ?? 0),
+          percentage:
+            totalFailedPayments > 0
+              ? Number(
+                  (
+                    (group._count._all / totalFailedPayments) *
+                    100
+                  ).toFixed(1)
+                )
+              : 0,
+        }))
+        .sort((a, b) => b.count - a.count);
+
+      const highestCount = breakdown[0]?.count ?? 0;
+
+      const mostCommonReasons =
+        highestCount > 0
+          ? breakdown
+              .filter((item) => item.count === highestCount)
+              .map((item) => item.reason)
+          : [];
+
+      failureAnalysis = {
+        totalFailedPayments,
+        totalFailedAmount,
+        mostCommonReasons,
+        breakdown,
+      };
+    }
+
     await prisma.activityLog.create({
       data: {
-        action: "AI_TRANSACTION_SEARCH",
-        description: `AI searched for ${transactions.length} transactions`,
+        action: shouldAnalyze
+          ? "AI_FAILURE_ANALYSIS"
+          : "AI_TRANSACTION_SEARCH",
+        description: shouldAnalyze
+          ? `AI analyzed ${failureAnalysis?.totalFailedPayments ?? 0} failed payments`
+          : `AI searched for ${transactions.length} transactions`,
         status: "SUCCESS",
         entityType: "TRANSACTION",
       },
     });
 
-    // Prepare a download URL if the user requested a report
-    const shouldExport =
-      Array.isArray(result.actions) &&
-      result.actions.includes("EXPORT");
-
+    // Prepare a download URL if the user requested a report.
     let reportUrl: string | null = null;
 
     if (shouldExport) {
       const params = new URLSearchParams();
 
-      if (ALLOWED_STATUSES.includes(filters.status)) {
+      if (shouldAnalyze) {
+        params.set("status", "FAILED");
+      } else if (ALLOWED_STATUSES.includes(filters.status)) {
         params.set("status", filters.status);
       }
 
-      if (filters.customer?.trim()) {
+      if (
+        typeof filters.customer === "string" &&
+        filters.customer.trim()
+      ) {
         params.set("q", filters.customer.trim());
       }
 
@@ -201,6 +288,7 @@ Rules:
         total: transactions.length,
         transactions,
       },
+      failureAnalysis,
       report: shouldExport
         ? {
             available: true,

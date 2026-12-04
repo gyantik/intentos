@@ -16,6 +16,13 @@ type Transaction = {
   createdAt: string;
 };
 
+type FailureReason = {
+  reason: string;
+  count: number;
+  amount: number;
+  percentage: number;
+};
+
 type AIResponse = {
   success: boolean;
   originalCommand: string;
@@ -34,6 +41,12 @@ type AIResponse = {
     total: number;
     transactions: Transaction[];
   };
+  failureAnalysis: {
+    totalFailedPayments: number;
+    totalFailedAmount: number;
+    mostCommonReasons: string[];
+    breakdown: FailureReason[];
+  } | null;
   report: {
     available: boolean;
     downloadUrl: string | null;
@@ -113,7 +126,7 @@ export default function AICommandPanel() {
         <input
           value={command}
           onChange={(e) => setCommand(e.target.value)}
-          placeholder="Example: Find failed payments from November..."
+          placeholder="Example: Analyze failed payments from November..."
           className="min-w-0 flex-1 px-3 py-3 text-sm text-slate-800 outline-none"
         />
 
@@ -127,7 +140,7 @@ export default function AICommandPanel() {
       </form>
 
       <p className="mt-3 text-xs text-blue-100">
-        Try: Find failed payments from November and generate a report.
+        Try: Analyze failed payments from November and identify the most common failure reason.
       </p>
 
       {error && (
@@ -139,9 +152,7 @@ export default function AICommandPanel() {
       {response && (
         <div className="mt-6 space-y-5 rounded-xl bg-white p-5 text-slate-900">
           <div>
-            <h4 className="font-bold text-lg">
-              AI Command Results
-            </h4>
+            <h4 className="text-lg font-bold">AI Command Results</h4>
             <p className="mt-1 text-sm text-slate-500">
               {response.interpretation.explanation}
             </p>
@@ -150,34 +161,132 @@ export default function AICommandPanel() {
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="rounded-lg bg-slate-50 p-3">
               <p className="text-xs text-slate-500">Intent</p>
-              <p className="mt-1 font-semibold text-sm">
+              <p className="mt-1 text-sm font-semibold">
                 {response.interpretation.intent}
               </p>
             </div>
 
             <div className="rounded-lg bg-slate-50 p-3">
               <p className="text-xs text-slate-500">Status filter</p>
-              <p className="mt-1 font-semibold text-sm">
+              <p className="mt-1 text-sm font-semibold">
                 {response.interpretation.filters.status ?? "All"}
               </p>
             </div>
 
             <div className="rounded-lg bg-slate-50 p-3">
               <p className="text-xs text-slate-500">Matching transactions</p>
-              <p className="mt-1 font-semibold text-sm">
+              <p className="mt-1 text-sm font-semibold">
                 {response.results.total}
               </p>
             </div>
           </div>
 
+          {response.failureAnalysis && (
+            <div className="space-y-4 border-t border-slate-200 pt-5">
+              <div>
+                <h5 className="text-lg font-bold">
+                  Failure Analysis
+                </h5>
+                <p className="mt-1 text-sm text-slate-500">
+                  Calculated from actual transaction records.
+                </p>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="rounded-xl border border-red-100 bg-red-50 p-4">
+                  <p className="text-xs font-medium text-red-600">
+                    Failed Payments
+                  </p>
+                  <p className="mt-2 text-2xl font-bold text-red-800">
+                    {response.failureAnalysis.totalFailedPayments}
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-amber-100 bg-amber-50 p-4">
+                  <p className="text-xs font-medium text-amber-700">
+                    Total Failed Amount
+                  </p>
+                  <p className="mt-2 text-2xl font-bold text-amber-800">
+                    {formatINR(response.failureAnalysis.totalFailedAmount)}
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-blue-100 bg-blue-50 p-4">
+                  <p className="text-xs font-medium text-blue-700">
+                    Most Common Reason
+                  </p>
+                  <p className="mt-2 text-sm font-bold text-blue-900">
+                    {response.failureAnalysis.mostCommonReasons.length > 0
+                      ? response.failureAnalysis.mostCommonReasons.join(", ")
+                      : "No failures found"}
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <h6 className="mb-3 font-semibold">
+                  Failure Reason Breakdown
+                </h6>
+
+                {response.failureAnalysis.breakdown.length > 0 ? (
+                  <div className="overflow-x-auto rounded-lg border border-slate-200">
+                    <table className="w-full min-w-[500px] text-left text-sm">
+                      <thead className="bg-slate-50 text-slate-500">
+                        <tr>
+                          <th className="p-3">Failure Reason</th>
+                          <th className="p-3">Count</th>
+                          <th className="p-3">Amount</th>
+                          <th className="p-3">Percentage</th>
+                        </tr>
+                      </thead>
+
+                      <tbody className="divide-y divide-slate-100">
+                        {response.failureAnalysis.breakdown.map((item) => (
+                          <tr key={item.reason}>
+                            <td className="p-3 font-medium">
+                              {item.reason}
+                            </td>
+                            <td className="p-3">{item.count}</td>
+                            <td className="p-3">
+                              {formatINR(item.amount)}
+                            </td>
+                            <td className="p-3">
+                              <div className="flex items-center gap-2">
+                                <div className="h-2 w-20 overflow-hidden rounded-full bg-slate-200">
+                                  <div
+                                    className="h-full rounded-full bg-blue-600"
+                                    style={{
+                                      width: `${item.percentage}%`,
+                                    }}
+                                  />
+                                </div>
+                                <span className="text-xs font-medium">
+                                  {item.percentage}%
+                                </span>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="rounded-lg bg-slate-50 p-4 text-sm text-slate-500">
+                    No failed payments found for these filters.
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+
           <div>
-            <h5 className="font-semibold mb-3">
+            <h5 className="mb-3 font-semibold">
               Matching Transactions
             </h5>
 
             {response.results.transactions.length > 0 ? (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[600px] text-sm text-left">
+                <table className="w-full min-w-[600px] text-left text-sm">
                   <thead className="bg-slate-50 text-slate-500">
                     <tr>
                       <th className="p-3">Reference</th>
