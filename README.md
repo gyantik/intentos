@@ -114,7 +114,7 @@ npx prisma db seed
 npm run dev
 ```
 
-Open http://localhost:3000.
+Open https://intentos-six.vercel.app .
 
 ## Try it
 
