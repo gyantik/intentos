@@ -1,5 +1,10 @@
-
+import { validateIntent, buildTransactionsUrl } from "@/lib/intent/validate";
 import prisma from "@/lib/prisma";
+import {
+  DEMO_ROLE_HEADER,
+  parseDemoRole,
+  type DemoRole,
+} from "@/lib/demo-role";
 import { NextRequest, NextResponse } from "next/server";
 import Groq from "groq-sdk";
 
@@ -7,10 +12,15 @@ const groq = new Groq({
   apiKey: process.env.GROQ_API_KEY,
 });
 
-const ALLOWED_STATUSES = ["SUCCESS", "FAILED", "PENDING"];
-
 export async function POST(request: NextRequest) {
+  let selectedRole: DemoRole = "VIEWER";
+  let originalCommand: string | null = null;
+  let requestedAction = "AI_COMMAND";
+  let permissionDecision: "ALLOWED" | "DENIED" = "ALLOWED";
+
   try {
+    selectedRole = parseDemoRole(request.headers.get(DEMO_ROLE_HEADER));
+
     const today = new Intl.DateTimeFormat("en-CA", {
       timeZone: "Asia/Kolkata",
       year: "numeric",
@@ -27,6 +37,8 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
+
+    originalCommand = command.trim();
 
     const completion = await groq.chat.completions.create({
       model: "openai/gpt-oss-120b",
@@ -99,19 +111,99 @@ Rules:
       throw new Error("Groq returned an empty response.");
     }
 
-    const result = JSON.parse(content);
-    const filters = result.filters ?? {};
-    const actions = Array.isArray(result.actions) ? result.actions : [];
+    // The AI's answer is only a suggestion. Parse it safely, then validate it.
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(content);
+    } catch {
+      parsed = null; // invalid JSON is handled by the validator below
+    }
+
+    const validation = validateIntent(parsed);
+
+    if (!validation.ok) {
+      // Do NOT query the database. Record the refusal and ask the user to rephrase.
+      await prisma.activityLog.create({
+        data: {
+          action: "AI_COMMAND_REJECTED",
+          description: `AI did not act on "${command.trim().slice(0, 80)}": ${validation.reason}`,
+          status: "FAILED",
+          entityType: "TRANSACTION",
+          originalCommand,
+          selectedRole,
+          requestedAction,
+          permissionDecision,
+          details: validation.reason,
+        },
+      });
+
+      return NextResponse.json(
+        {
+          error: `${validation.reason} Try something like: "Show failed payments from November".`,
+          needsClarification: true,
+        },
+        { status: 422 }
+      );
+    }
+
+    const { intent, filters, actions, explanation } = validation.value;
 
     const shouldAnalyze =
-      result.intent === "ANALYZE_FAILURES" ||
-      actions.includes("ANALYZE");
+      intent === "ANALYZE_FAILURES" || actions.includes("ANALYZE");
 
     const shouldExport = actions.includes("EXPORT");
+    requestedAction = shouldExport
+      ? "EXPORT_REPORT"
+      : shouldAnalyze
+        ? "ANALYZE_FAILURES"
+        : "SEARCH_TRANSACTIONS";
+
+    if (shouldExport && selectedRole !== "ADMIN") {
+      permissionDecision = "DENIED";
+      await prisma.activityLog.create({
+        data: {
+          action: "AI_EXPORT_DENIED",
+          description:
+            "Viewer role is not permitted to export CSV reports",
+          status: "FAILED",
+          entityType: "REPORT",
+          originalCommand,
+          selectedRole,
+          requestedAction,
+          permissionDecision,
+          details: `Filters: ${JSON.stringify(filters)}`,
+        },
+      });
+
+      return NextResponse.json(
+        {
+          error:
+            "Permission denied: CSV export is available only in the simulated Admin role.",
+        },
+        { status: 403 }
+      );
+    }
+
+    // Plain searches navigate to /transactions. Analysis and reports still
+    // show their results in the panel for now (multi-step plans come later).
+    const shouldNavigate = !shouldAnalyze && !shouldExport;
+
+    // Same shape the panel already expects, built from VALIDATED values.
+    const interpretation = {
+      intent,
+      filters: {
+        status: filters.status ?? null,
+        customer: filters.customer ?? null,
+        from: filters.from ?? null,
+        to: filters.to ?? null,
+      },
+      actions,
+      explanation,
+    };
 
     const where: any = {};
 
-    if (ALLOWED_STATUSES.includes(filters.status)) {
+    if (filters.status) {
       where.status = filters.status;
     }
 
@@ -237,16 +329,35 @@ Rules:
       };
     }
 
+    const auditDetails = [
+      filters.status && `Status: ${filters.status}`,
+      filters.customer && `Customer: ${filters.customer}`,
+      filters.from && `From: ${filters.from}`,
+      filters.to && `To: ${filters.to}`,
+      `Transactions matched: ${transactions.length}`,
+    ]
+      .filter(Boolean)
+      .join("; ");
+
     await prisma.activityLog.create({
       data: {
-        action: shouldAnalyze
-          ? "AI_FAILURE_ANALYSIS"
-          : "AI_TRANSACTION_SEARCH",
-        description: shouldAnalyze
-          ? `AI analyzed ${failureAnalysis?.totalFailedPayments ?? 0} failed payments`
-          : `AI searched for ${transactions.length} transactions`,
+        action: shouldExport
+          ? "AI_EXPORT_PREPARED"
+          : shouldAnalyze
+            ? "AI_FAILURE_ANALYSIS"
+            : "AI_TRANSACTION_SEARCH",
+        description: shouldExport
+          ? `AI prepared a report for ${transactions.length} transactions`
+          : shouldAnalyze
+            ? `AI analyzed ${failureAnalysis?.totalFailedPayments ?? 0} failed payments`
+            : `AI searched for ${transactions.length} transactions`,
         status: "SUCCESS",
-        entityType: "TRANSACTION",
+        entityType: shouldExport ? "REPORT" : "TRANSACTION",
+        originalCommand,
+        selectedRole,
+        requestedAction,
+        permissionDecision,
+        details: auditDetails,
       },
     });
 
@@ -258,7 +369,7 @@ Rules:
 
       if (shouldAnalyze) {
         params.set("status", "FAILED");
-      } else if (ALLOWED_STATUSES.includes(filters.status)) {
+      } else if (filters.status) {
         params.set("status", filters.status);
       }
 
@@ -283,7 +394,10 @@ Rules:
     return NextResponse.json({
       success: true,
       originalCommand: command,
-      interpretation: result,
+      interpretation,
+      navigation: shouldNavigate
+        ? { url: buildTransactionsUrl(filters) }
+        : null,
       results: {
         total: transactions.length,
         transactions,
@@ -303,6 +417,27 @@ Rules:
     });
   } catch (error) {
     console.error("AI intent processing failed:", error);
+
+    if (originalCommand) {
+      try {
+        await prisma.activityLog.create({
+          data: {
+            action: "AI_COMMAND_FAILED",
+            description: "AI command execution failed",
+            status: "FAILED",
+            entityType:
+              requestedAction === "EXPORT_REPORT" ? "REPORT" : "TRANSACTION",
+            originalCommand,
+            selectedRole,
+            requestedAction,
+            permissionDecision,
+            details: "AI command failed; inspect server logs for details.",
+          },
+        });
+      } catch (auditError) {
+        console.error("Failed to record AI command failure:", auditError);
+      }
+    }
 
     return NextResponse.json(
       { error: "Unable to understand the command. Please try again." },

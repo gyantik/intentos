@@ -1,5 +1,6 @@
 
 import AICommandPanel from "@/components/AICommandPanel";
+import CSVExportButton from "@/components/CSVExportButton";
 import prisma from "@/lib/prisma";
 import Link from "next/link";
 
@@ -498,12 +499,11 @@ export default async function Home({
                   Showing {transactions.length} of {total} records
                 </span>
 
-                <a
+                <CSVExportButton
                   href={exportHref}
+                  label="Export CSV ↓"
                   className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-700"
-                >
-                  Export CSV ↓
-                </a>
+                />
               </div>
             </div>
 

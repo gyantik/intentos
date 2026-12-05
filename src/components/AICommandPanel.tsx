@@ -2,6 +2,10 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
+import CSVExportButton from "@/components/CSVExportButton";
+import { DEMO_ROLE_HEADER } from "@/lib/demo-role";
+import { useDemoRole } from "@/components/DemoRoleProvider";
 
 type Transaction = {
   id: string;
@@ -26,6 +30,7 @@ type FailureReason = {
 type AIResponse = {
   success: boolean;
   originalCommand: string;
+  navigation: { url: string } | null;
   interpretation: {
     intent: string;
     filters: {
@@ -66,6 +71,9 @@ export default function AICommandPanel() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [response, setResponse] = useState<AIResponse | null>(null);
+  const [notice, setNotice] = useState("");
+  const router = useRouter();
+  const { role } = useDemoRole();
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -74,6 +82,7 @@ export default function AICommandPanel() {
 
     setLoading(true);
     setError("");
+    setNotice("");
     setResponse(null);
 
     try {
@@ -81,6 +90,7 @@ export default function AICommandPanel() {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          [DEMO_ROLE_HEADER]: role,
         },
         body: JSON.stringify({
           command: command.trim(),
@@ -91,6 +101,25 @@ export default function AICommandPanel() {
 
       if (!res.ok) {
         throw new Error(data.error || "Something went wrong.");
+      }
+
+      // Plain searches: control the real app instead of showing a results box.
+      if (data.navigation?.url) {
+        const f = data.interpretation.filters;
+        const applied = [
+          f.status && `Status: ${f.status}`,
+          f.customer && `Search: ${f.customer}`,
+          f.from && `From: ${f.from}`,
+          f.to && `To: ${f.to}`,
+        ].filter(Boolean);
+
+        setNotice(
+          applied.length > 0
+            ? `Opened Transactions with ${applied.join(" · ")}`
+            : "Opened Transactions"
+        );
+        router.push(data.navigation.url);
+        return;
       }
 
       setResponse(data);
@@ -146,6 +175,12 @@ export default function AICommandPanel() {
       {error && (
         <div className="mt-5 rounded-lg bg-red-100 p-4 text-sm text-red-800">
           {error}
+        </div>
+      )}
+
+      {notice && (
+        <div className="mt-5 rounded-lg bg-green-100 p-4 text-sm text-green-800">
+          {notice}
         </div>
       )}
 
@@ -344,12 +379,12 @@ export default function AICommandPanel() {
                 </p>
               </div>
 
-              <a
+              <CSVExportButton
                 href={response.report.downloadUrl}
+                label="Download Report ↓"
+                originalCommand={response.originalCommand}
                 className="rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800"
-              >
-                Download Report ↓
-              </a>
+              />
             </div>
           )}
         </div>

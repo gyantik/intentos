@@ -1,6 +1,12 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import {
+  DEMO_ROLE_HEADER,
+  EXPORT_CONFIRMATION_HEADER,
+  ORIGINAL_COMMAND_HEADER,
+  parseDemoRole,
+} from "@/lib/demo-role";
 
 const STATUSES = ["SUCCESS", "FAILED", "PENDING"] as const;
 
@@ -22,7 +28,45 @@ function parseDate(value: string | null) {
 }
 
 export async function GET(request: NextRequest) {
+  const selectedRole = parseDemoRole(request.headers.get(DEMO_ROLE_HEADER));
+  const originalCommand =
+    request.headers.get(ORIGINAL_COMMAND_HEADER)?.slice(0, 1000) || null;
+  const requestedAction = "CSV_EXPORT";
+  let permissionDecision: "ALLOWED" | "DENIED" = "ALLOWED";
+  const query = request.nextUrl.searchParams.toString();
+  const filterDetails = query ? `Filters: ${query}` : "Filters: none";
+
   try {
+    const confirmed =
+      request.headers.get(EXPORT_CONFIRMATION_HEADER) === "true";
+
+    if (selectedRole !== "ADMIN" || !confirmed) {
+      permissionDecision = "DENIED";
+      const errorMessage =
+        selectedRole !== "ADMIN"
+          ? "Permission denied: CSV export is available only in the simulated Admin role."
+          : "Export cancelled. Admin confirmation is required.";
+
+      await prisma.activityLog.create({
+        data: {
+          action: "CSV_EXPORT_DENIED",
+          description: errorMessage,
+          status: "FAILED",
+          entityType: "REPORT",
+          originalCommand,
+          selectedRole,
+          requestedAction,
+          permissionDecision,
+          details: filterDetails,
+        },
+      });
+
+      return NextResponse.json(
+        { error: errorMessage },
+        { status: selectedRole !== "ADMIN" ? 403 : 428 }
+      );
+    }
+
     const searchParams = request.nextUrl.searchParams;
 
     const rawStatus = searchParams.get("status");
@@ -83,15 +127,6 @@ export async function GET(request: NextRequest) {
       orderBy: { createdAt: "desc" },
     });
 
-    await prisma.activityLog.create({
-      data: {
-        action: "CSV_EXPORT",
-        description: `Exported ${transactions.length} transactions to CSV`,
-        status: "SUCCESS",
-        entityType: "TRANSACTION",
-      },
-    });
-
     const escapeCSV = (value: unknown) =>
       `"${String(value ?? "").replace(/"/g, '""')}"`;
 
@@ -124,6 +159,20 @@ export async function GET(request: NextRequest) {
       ...rows.map((row) => row.map(escapeCSV).join(",")),
     ].join("\r\n");
 
+    await prisma.activityLog.create({
+      data: {
+        action: "CSV_EXPORT",
+        description: `Exported ${transactions.length} transactions to CSV`,
+        status: "SUCCESS",
+        entityType: "REPORT",
+        originalCommand,
+        selectedRole,
+        requestedAction,
+        permissionDecision,
+        details: `${filterDetails}; Transactions exported: ${transactions.length}`,
+      },
+    });
+
     return new NextResponse("\uFEFF" + csv, {
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
@@ -133,6 +182,24 @@ export async function GET(request: NextRequest) {
     });
   } catch (error) {
     console.error("CSV export failed:", error);
+
+    try {
+      await prisma.activityLog.create({
+        data: {
+          action: "CSV_EXPORT_FAILED",
+          description: "CSV export failed",
+          status: "FAILED",
+          entityType: "REPORT",
+          originalCommand,
+          selectedRole,
+          requestedAction,
+          permissionDecision,
+          details: `${filterDetails}; Export failed; inspect server logs for details.`,
+        },
+      });
+    } catch (auditError) {
+      console.error("Failed to record CSV export failure:", auditError);
+    }
 
     return NextResponse.json(
       { error: "Failed to export transactions" },

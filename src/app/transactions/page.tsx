@@ -1,6 +1,7 @@
 
 import prisma from "@/lib/prisma";
 import Link from "next/link";
+import CSVExportButton from "@/components/CSVExportButton";
 
 const STATUSES = ["SUCCESS", "FAILED", "PENDING"] as const;
 type Status = (typeof STATUSES)[number];
@@ -19,6 +20,7 @@ export default async function TransactionsPage({
     status?: string;
     q?: string;
     from?: string;
+    to?: string;
   }>;
 }) {
   const params = await searchParams;
@@ -38,11 +40,24 @@ export default async function TransactionsPage({
       ? new Date(`${params.from}T00:00:00`)
       : undefined;
 
+  const validTo =
+    params.to &&
+    /^\d{4}-\d{2}-\d{2}$/.test(params.to) &&
+    !Number.isNaN(new Date(`${params.to}T00:00:00`).getTime())
+      ? new Date(`${params.to}T00:00:00`)
+      : undefined;
+
+  // "to" is inclusive of the whole day, so query for dates strictly before the next day.
+  const endOfTo = validTo
+    ? new Date(validTo.getTime() + 24 * 60 * 60 * 1000)
+    : undefined;
+
   const where = {
     ...(status && { status }),
-    ...(validDate && {
+    ...((validDate || endOfTo) && {
       createdAt: {
-        gte: validDate,
+        ...(validDate && { gte: validDate }),
+        ...(endOfTo && { lt: endOfTo }),
       },
     }),
     ...(searchQuery && {
@@ -68,6 +83,7 @@ export default async function TransactionsPage({
   if (status) exportParams.set("status", status);
   if (searchQuery) exportParams.set("q", searchQuery);
   if (params.from) exportParams.set("from", params.from);
+  if (params.to) exportParams.set("to", params.to);
 
   const exportHref =
     `/api/transactions/export?${exportParams.toString()}`;
@@ -176,12 +192,11 @@ export default async function TransactionsPage({
                 </p>
               </div>
 
-              <a
+              <CSVExportButton
                 href={exportHref}
+                label="Export CSV ↓"
                 className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-700"
-              >
-                Export CSV ↓
-              </a>
+              />
             </div>
 
             {/* Filters */}
@@ -214,6 +229,8 @@ export default async function TransactionsPage({
                 defaultValue={params.from ?? ""}
                 className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
               />
+
+              <input type="date" name="to" defaultValue={params.to ?? ""} aria-label="To date" title="To date" className="rounded-lg border border-slate-200 px-3 py-2 text-sm" />
 
               <button
                 type="submit"

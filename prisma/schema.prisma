@@ -41,6 +41,11 @@ model ActivityLog {
   status      ActivityStatus @default(SUCCESS)
   entityType  String?
   entityId    String?
+  originalCommand    String?
+  selectedRole       String?
+  requestedAction    String?
+  permissionDecision String?
+  details            String?
   createdAt   DateTime       @default(now())
 
   @@index([createdAt])

@@ -102,8 +102,12 @@ export default async function LogsPage() {
                 <thead className="bg-gray-50 text-gray-500">
                   <tr>
                     <th className="px-6 py-4 font-medium">Action</th>
-                    <th className="px-6 py-4 font-medium">Description</th>
-                    <th className="px-6 py-4 font-medium">Status</th>
+                    <th className="px-6 py-4 font-medium">Original AI command</th>
+                    <th className="px-6 py-4 font-medium">Role</th>
+                    <th className="px-6 py-4 font-medium">Requested action</th>
+                    <th className="px-6 py-4 font-medium">Permission</th>
+                    <th className="px-6 py-4 font-medium">Execution outcome</th>
+                    <th className="px-6 py-4 font-medium">Description and details</th>
                     <th className="px-6 py-4 font-medium">Date & Time</th>
                   </tr>
                 </thead>
@@ -115,8 +119,24 @@ export default async function LogsPage() {
                         {log.action}
                       </td>
 
-                      <td className="min-w-64 px-6 py-4 text-gray-600">
-                        {log.description}
+                      <td className="min-w-56 px-6 py-4 text-gray-600">
+                        {log.originalCommand ?? "—"}
+                      </td>
+
+                      <td className="whitespace-nowrap px-6 py-4 text-gray-600">
+                        {log.selectedRole === "ADMIN"
+                          ? "Admin"
+                          : log.selectedRole === "VIEWER"
+                            ? "Viewer"
+                            : "—"}
+                      </td>
+
+                      <td className="whitespace-nowrap px-6 py-4 text-gray-600">
+                        {log.requestedAction ?? "—"}
+                      </td>
+
+                      <td className="whitespace-nowrap px-6 py-4 text-gray-600">
+                        {log.permissionDecision ?? "—"}
                       </td>
 
                       <td className="px-6 py-4">
@@ -128,6 +148,15 @@ export default async function LogsPage() {
                         >
                           {log.status}
                         </span>
+                      </td>
+
+                      <td className="min-w-64 px-6 py-4 text-gray-600">
+                        <p>{log.description}</p>
+                        {log.details && (
+                          <p className="mt-1 text-xs text-gray-500">
+                            {log.details}
+                          </p>
+                        )}
                       </td>
 
                       <td className="whitespace-nowrap px-6 py-4 text-gray-500">
