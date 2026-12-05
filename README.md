@@ -4,7 +4,7 @@
 
 > SpectoV National Hackathon (SNH'26) · Track 2: Web Development · Challenge **SNH-WD-05: WebIntentOS** · Solo submission
 
-- **Live demo:** `<https://intentos-six.vercel.app/>`
+- **Live demo:** https://intentos-six.vercel.app
 - **Demo video:** `<>`
 
 ---
