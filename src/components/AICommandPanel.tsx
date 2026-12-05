@@ -27,9 +27,16 @@ type FailureReason = {
   percentage: number;
 };
 
+type CommandStep = {
+  label: string;
+  status: "done" | "warning" | "failed";
+  detail?: string;
+};
+
 type AIResponse = {
   success: boolean;
   originalCommand: string;
+  steps?: CommandStep[];
   navigation: { url: string } | null;
   interpretation: {
     intent: string;
@@ -59,6 +66,14 @@ type AIResponse = {
   };
 };
 
+type AIErrorResponse = {
+  error: string;
+  steps?: CommandStep[];
+  needsClarification?: boolean;
+};
+
+type AIResponsePayload = AIResponse | AIErrorResponse;
+
 const formatINR = (amount: number) =>
   new Intl.NumberFormat("en-IN", {
     style: "currency",
@@ -72,6 +87,7 @@ export default function AICommandPanel() {
   const [error, setError] = useState("");
   const [response, setResponse] = useState<AIResponse | null>(null);
   const [notice, setNotice] = useState("");
+  const [steps, setSteps] = useState<CommandStep[]>([]);
   const router = useRouter();
   const { role } = useDemoRole();
 
@@ -84,6 +100,7 @@ export default function AICommandPanel() {
     setError("");
     setNotice("");
     setResponse(null);
+    setSteps([]);
 
     try {
       const res = await fetch("/api/ai", {
@@ -97,10 +114,20 @@ export default function AICommandPanel() {
         }),
       });
 
-      const data = await res.json();
+      const data: AIResponsePayload = await res.json();
+
+      if (Array.isArray(data.steps)) {
+        setSteps(data.steps);
+      }
 
       if (!res.ok) {
-        throw new Error(data.error || "Something went wrong.");
+        throw new Error(
+          "error" in data ? data.error : "Something went wrong."
+        );
+      }
+
+      if (!("interpretation" in data)) {
+        throw new Error("The AI response was not in the expected format.");
       }
 
       // Plain searches: control the real app instead of showing a results box.
@@ -167,6 +194,26 @@ export default function AICommandPanel() {
           {loading ? "Processing..." : "Ask IntentOS →"}
         </button>
       </form>
+
+      {steps.length > 0 && (
+        <ol className="mt-4 space-y-2 rounded-lg bg-white/10 p-3">
+          {steps.map((step, index) => (
+            <li key={`${step.label}-${index}`}>
+              <p className="text-sm">
+                {step.status === "done"
+                  ? "✅"
+                  : step.status === "warning"
+                    ? "⚠️"
+                    : "❌"}{" "}
+                {step.label}
+              </p>
+              {step.detail && (
+                <p className="ml-7 text-xs text-slate-200">{step.detail}</p>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
 
       <p className="mt-3 text-xs text-blue-100">
         Try: Analyze failed payments from November and identify the most common failure reason.

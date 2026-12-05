@@ -12,11 +12,40 @@ const groq = new Groq({
   apiKey: process.env.GROQ_API_KEY,
 });
 
+type Step = {
+  label: string;
+  status: "done" | "warning" | "failed";
+  detail?: string;
+};
+
+function readExplanation(value: unknown): string {
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    "explanation" in value &&
+    typeof value.explanation === "string"
+  ) {
+    return value.explanation.trim().slice(0, 300);
+  }
+
+  return "";
+}
+
+function appendStepSummary(details: string, steps: Step[]): string {
+  const summary = steps
+    .map(({ label, status }) => `${label}: ${status}`)
+    .join(" → ");
+
+  return `${details}; Steps: ${summary}`;
+}
+
 export async function POST(request: NextRequest) {
   let selectedRole: DemoRole = "VIEWER";
   let originalCommand: string | null = null;
   let requestedAction = "AI_COMMAND";
   let permissionDecision: "ALLOWED" | "DENIED" = "ALLOWED";
+  const steps: Step[] = [];
 
   try {
     selectedRole = parseDemoRole(request.headers.get(DEMO_ROLE_HEADER));
@@ -33,7 +62,7 @@ export async function POST(request: NextRequest) {
 
     if (typeof command !== "string" || !command.trim()) {
       return NextResponse.json(
-        { error: "Please provide a valid command." },
+        { error: "Please provide a valid command.", steps },
         { status: 400 }
       );
     }
@@ -119,9 +148,21 @@ Rules:
       parsed = null; // invalid JSON is handled by the validator below
     }
 
+    steps.push({
+      label: "Understand command",
+      status: "done",
+      detail: readExplanation(parsed),
+    });
+
     const validation = validateIntent(parsed);
 
     if (!validation.ok) {
+      steps.push({
+        label: "Validate AI output",
+        status: "failed",
+        detail: validation.reason,
+      });
+
       // Do NOT query the database. Record the refusal and ask the user to rephrase.
       await prisma.activityLog.create({
         data: {
@@ -133,7 +174,7 @@ Rules:
           selectedRole,
           requestedAction,
           permissionDecision,
-          details: validation.reason,
+          details: appendStepSummary(validation.reason, steps),
         },
       });
 
@@ -141,12 +182,14 @@ Rules:
         {
           error: `${validation.reason} Try something like: "Show failed payments from November".`,
           needsClarification: true,
+          steps,
         },
         { status: 422 }
       );
     }
 
     const { intent, filters, actions, explanation } = validation.value;
+    steps.push({ label: "Validate AI output", status: "done" });
 
     const shouldAnalyze =
       intent === "ANALYZE_FAILURES" || actions.includes("ANALYZE");
@@ -160,29 +203,41 @@ Rules:
 
     if (shouldExport && selectedRole !== "ADMIN") {
       permissionDecision = "DENIED";
+      const denialMessage =
+        "Permission denied: CSV export is available only in the simulated Admin role.";
+      steps.push({
+        label: "Check permission",
+        status: "failed",
+        detail: denialMessage,
+      });
+
       await prisma.activityLog.create({
         data: {
           action: "AI_EXPORT_DENIED",
-          description:
-            "Viewer role is not permitted to export CSV reports",
+          description: "Viewer role is not permitted to export CSV reports",
           status: "FAILED",
           entityType: "REPORT",
           originalCommand,
           selectedRole,
           requestedAction,
           permissionDecision,
-          details: `Filters: ${JSON.stringify(filters)}`,
+          details: appendStepSummary(
+            `Filters: ${JSON.stringify(filters)}`,
+            steps
+          ),
         },
       });
 
       return NextResponse.json(
         {
-          error:
-            "Permission denied: CSV export is available only in the simulated Admin role.",
+          error: denialMessage,
+          steps,
         },
         { status: 403 }
       );
     }
+
+    steps.push({ label: "Check permission", status: "done" });
 
     // Plain searches navigate to /transactions. Analysis and reports still
     // show their results in the panel for now (multi-step plans come later).
@@ -329,39 +384,6 @@ Rules:
       };
     }
 
-    const auditDetails = [
-      filters.status && `Status: ${filters.status}`,
-      filters.customer && `Customer: ${filters.customer}`,
-      filters.from && `From: ${filters.from}`,
-      filters.to && `To: ${filters.to}`,
-      `Transactions matched: ${transactions.length}`,
-    ]
-      .filter(Boolean)
-      .join("; ");
-
-    await prisma.activityLog.create({
-      data: {
-        action: shouldExport
-          ? "AI_EXPORT_PREPARED"
-          : shouldAnalyze
-            ? "AI_FAILURE_ANALYSIS"
-            : "AI_TRANSACTION_SEARCH",
-        description: shouldExport
-          ? `AI prepared a report for ${transactions.length} transactions`
-          : shouldAnalyze
-            ? `AI analyzed ${failureAnalysis?.totalFailedPayments ?? 0} failed payments`
-            : `AI searched for ${transactions.length} transactions`,
-        status: "SUCCESS",
-        entityType: shouldExport ? "REPORT" : "TRANSACTION",
-        originalCommand,
-        selectedRole,
-        requestedAction,
-        permissionDecision,
-        details: auditDetails,
-      },
-    });
-
-    // Prepare a download URL if the user requested a report.
     let reportUrl: string | null = null;
 
     if (shouldExport) {
@@ -391,10 +413,67 @@ Rules:
       reportUrl = `/api/transactions/export?${params.toString()}`;
     }
 
+    if (shouldAnalyze) {
+      steps.push({ label: "Run analysis", status: "done" });
+    }
+    if (shouldExport) {
+      steps.push({ label: "Prepare report", status: "done" });
+    }
+    if (!shouldAnalyze && !shouldExport) {
+      steps.push({ label: "Apply filters", status: "done" });
+    }
+
+    steps.push(
+      transactions.length > 0
+        ? {
+            label: "Verify results",
+            status: "done",
+            detail: `${transactions.length} transactions found`,
+          }
+        : {
+            label: "Verify results",
+            status: "warning",
+            detail: "0 found, try widening the dates",
+          }
+    );
+
+    const auditDetails = [
+      filters.status && `Status: ${filters.status}`,
+      filters.customer && `Customer: ${filters.customer}`,
+      filters.from && `From: ${filters.from}`,
+      filters.to && `To: ${filters.to}`,
+      `Transactions matched: ${transactions.length}`,
+    ]
+      .filter(Boolean)
+      .join("; ");
+
+    await prisma.activityLog.create({
+      data: {
+        action: shouldExport
+          ? "AI_EXPORT_PREPARED"
+          : shouldAnalyze
+            ? "AI_FAILURE_ANALYSIS"
+            : "AI_TRANSACTION_SEARCH",
+        description: shouldExport
+          ? `AI prepared a report for ${transactions.length} transactions`
+          : shouldAnalyze
+            ? `AI analyzed ${failureAnalysis?.totalFailedPayments ?? 0} failed payments`
+            : `AI searched for ${transactions.length} transactions`,
+        status: "SUCCESS",
+        entityType: shouldExport ? "REPORT" : "TRANSACTION",
+        originalCommand,
+        selectedRole,
+        requestedAction,
+        permissionDecision,
+        details: appendStepSummary(auditDetails, steps),
+      },
+    });
+
     return NextResponse.json({
       success: true,
       originalCommand: command,
       interpretation,
+      steps,
       navigation: shouldNavigate
         ? { url: buildTransactionsUrl(filters) }
         : null,
@@ -440,7 +519,10 @@ Rules:
     }
 
     return NextResponse.json(
-      { error: "Unable to understand the command. Please try again." },
+      {
+        error: "Unable to understand the command. Please try again.",
+        steps,
+      },
       { status: 500 }
     );
   }
