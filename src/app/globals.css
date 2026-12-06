@@ -1,26 +1,100 @@
 @import "tailwindcss";
 
+/* ───────── IntentOS dark theme ─────────
+   The app's pages use Tailwind's "slate" greys. Re-defining that scale here
+   turns the whole app dark without touching page code.
+   To go back to the light theme, delete this file's contents below the import. */
+
+@theme {
+  --font-sans: var(--font-dm-sans), system-ui, sans-serif;
+  --font-serif: var(--font-playfair), Georgia, serif;
+
+  /* Slate scale, inverted for a dark UI (50 = page background, 900 = main text) */
+  --color-slate-50: #161717;
+  --color-slate-100: #2a2d2d;
+  --color-slate-200: #353939;
+  --color-slate-300: #474c4b;
+  --color-slate-400: #7d8381;
+  --color-slate-500: #9ca29f;
+  --color-slate-600: #b5bab8;
+  --color-slate-700: #cdd1cf;
+  --color-slate-800: #e3e5e3;
+   --color-slate-900: #f3f2ed;
+
+  /* The Activity Logs page uses "gray" instead of "slate", so map it the same way */
+  --color-gray-50: #161717;
+  --color-gray-100: #2a2d2d;
+  --color-gray-200: #353939;
+  --color-gray-300: #474c4b;
+  --color-gray-400: #7d8381;
+  --color-gray-500: #9ca29f;
+  --color-gray-600: #b5bab8;
+  --color-gray-700: #cdd1cf;
+  --color-gray-800: #e3e5e3;
+  --color-gray-900: #f3f2ed;
+}
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  color-scheme: dark;
+  --background: #161717;
+  --foreground: #f3f2ed;
+  --card: #222424;
+  --accent: #2f7d5b;
+  --accent-hover: #276a4e;
+  --good: #6fcf9f;
+  --bad: #f07a98;
+  --warn: #e8b765;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans);
 }
+
+/* Serif headings, like the reference style */
+h1, h2, h3 {
+  font-family: var(--font-serif);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+option {
+  background: var(--card);
+  color: var(--foreground);
+}
+
+/* ── Cards: white surfaces become soft dark cards ── */
+.bg-white { background-color: var(--card); }
+
+/* ── Hero gradient (AI panel): deep green to warm brown ── */
+.from-blue-700 { --tw-gradient-from: #1f3a30; }
+.to-indigo-700 { --tw-gradient-to: #3a2a2c; }
+
+/* ── Buttons: calm green accent instead of bright blue/indigo ── */
+.bg-blue-700, .bg-indigo-600, .bg-indigo-700, .bg-blue-600 { background-color: var(--accent); }
+.bg-blue-800, .hover\:bg-blue-800:hover, .hover\:bg-indigo-700:hover { background-color: var(--accent-hover); }
+.bg-indigo-500 { background-color: var(--good); }
+
+/* ── Links / active nav / accent text ── */
+.text-blue-600, .text-blue-700, .text-blue-900 { color: var(--good); }
+.bg-blue-50 { background-color: rgba(111, 207, 159, 0.12); }
+.border-blue-100 { border-color: rgba(111, 207, 159, 0.25); }
+
+/* ── Status colours: soft tinted pills instead of pastel blocks ── */
+.bg-green-50, .bg-green-100 { background-color: rgba(111, 207, 159, 0.16); }
+.text-green-600, .text-green-700, .text-green-800 { color: var(--good); }
+.border-green-200 { border-color: rgba(111, 207, 159, 0.3); }
+.bg-green-500, .bg-green-700, .bg-green-800 { background-color: #3f9a74; }
+
+.bg-red-50, .bg-red-100 { background-color: rgba(240, 122, 152, 0.15); }
+.text-red-600, .text-red-700, .text-red-800 { color: var(--bad); }
+.border-red-100, .border-red-200 { border-color: rgba(240, 122, 152, 0.3); }
+.bg-red-400, .bg-red-500 { background-color: #e0607f; }
+
+.bg-amber-50, .bg-amber-100, .bg-yellow-100 { background-color: rgba(232, 183, 101, 0.15); }
+.text-amber-700, .text-amber-800, .text-yellow-700 { color: var(--warn); }
+.border-amber-100, .border-amber-200, .border-amber-300 { border-color: rgba(232, 183, 101, 0.3); }
+.bg-amber-500 { background-color: #d9a24a; }
+
+.text-purple-600 { color: #b9a6f2; }
