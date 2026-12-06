@@ -70,6 +70,10 @@ type AIErrorResponse = {
   error: string;
   steps?: CommandStep[];
   needsClarification?: boolean;
+  clarification?: {
+    question: string;
+    options: { label: string; command: string }[];
+  };
 };
 
 type AIResponsePayload = AIResponse | AIErrorResponse;
@@ -87,19 +91,30 @@ export default function AICommandPanel() {
   const [error, setError] = useState("");
   const [response, setResponse] = useState<AIResponse | null>(null);
   const [notice, setNotice] = useState("");
+  const [clarification, setClarification] = useState<
+    AIErrorResponse["clarification"] | null
+  >(null);
   const [steps, setSteps] = useState<CommandStep[]>([]);
   const router = useRouter();
   const { role } = useDemoRole();
 
-  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    setClarification(null);
 
     if (!command.trim() || loading) return;
+
+    runCommand(command.trim());
+  }
+
+  async function runCommand(text: string) {
+    if (!text.trim() || loading) return;
 
     setLoading(true);
     setError("");
     setNotice("");
     setResponse(null);
+    setClarification(null);
     setSteps([]);
 
     try {
@@ -140,7 +155,7 @@ export default function AICommandPanel() {
           [DEMO_ROLE_HEADER]: role,
         },
         body: JSON.stringify({
-          command: command.trim(),
+          command: text,
           context,
         }),
       });
@@ -152,6 +167,10 @@ export default function AICommandPanel() {
       }
 
       if (!res.ok) {
+        if ("clarification" in data && data.clarification) {
+          setClarification(data.clarification);
+        }
+
         throw new Error(
           "error" in data ? data.error : "Something went wrong."
         );
@@ -253,6 +272,29 @@ export default function AICommandPanel() {
       {error && (
         <div className="mt-5 rounded-lg bg-red-100 p-4 text-sm text-red-800">
           {error}
+        </div>
+      )}
+
+      {clarification && (
+        <div className="mt-3">
+          <p className="text-sm text-blue-100">{clarification.question}</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {clarification.options.map((option) => (
+              <button
+                key={option.command}
+                type="button"
+                disabled={loading}
+                onClick={() => {
+                  setCommand(option.command);
+                  setClarification(null);
+                  runCommand(option.command);
+                }}
+                className="rounded-full border border-white/30 bg-white/10 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
