@@ -1,4 +1,8 @@
-import { validateIntent, buildTransactionsUrl } from "@/lib/intent/validate";
+import {
+  validateIntent,
+  buildTransactionsUrl,
+  type ValidatedFilters,
+} from "@/lib/intent/validate";
 import prisma from "@/lib/prisma";
 import {
   DEMO_ROLE_HEADER,
@@ -58,6 +62,38 @@ export async function POST(request: NextRequest) {
     }).format(new Date());
 
     const body = await request.json();
+    const rawContext: unknown = body.context;
+    let contextFilters: ValidatedFilters | undefined;
+
+    if (
+      typeof rawContext === "object" &&
+      rawContext !== null &&
+      !Array.isArray(rawContext)
+    ) {
+      const context = rawContext as Record<string, unknown>;
+      const contextValidation = validateIntent({
+        intent: "SEARCH_TRANSACTIONS",
+        filters: {
+          status: context.status,
+          customer: context.q,
+          from: context.from,
+          to: context.to,
+        },
+      });
+
+      if (contextValidation.ok) {
+        contextFilters = contextValidation.value.filters;
+      }
+    }
+
+    if (contextFilters) {
+      steps.push({
+        label: "Use current page filters",
+        status: "done",
+        detail: JSON.stringify(contextFilters),
+      });
+    }
+
     const command = body.command;
 
     if (typeof command !== "string" || !command.trim()) {
@@ -81,6 +117,14 @@ You are the intent understanding engine for IntentOS,
 an intelligent transaction management application.
 
 Today's date is ${today}.
+
+${contextFilters && Object.keys(contextFilters).length > 0
+  ? `The user is currently viewing a page filtered by: ${JSON.stringify(contextFilters)}.
+If the user refers to 'these', 'them', 'this', 'those', 'same' or 'current' results
+(for example 'analyse these failures', 'export this'), start from these filters and
+change only what the user explicitly asks to change. If the user's command does not
+refer to the current results, ignore these filters.`
+  : ""}
 
 Date interpretation rules:
 - If the user mentions a month without a year, use the most recent occurrence of that month relative to today's date.

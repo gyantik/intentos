@@ -2,6 +2,7 @@
 import prisma from "@/lib/prisma";
 import Link from "next/link";
 import CSVExportButton from "@/components/CSVExportButton";
+import AICommandPanel from "@/components/AICommandPanel";
 
 const STATUSES = ["SUCCESS", "FAILED", "PENDING"] as const;
 type Status = (typeof STATUSES)[number];
@@ -163,6 +164,8 @@ export default async function TransactionsPage({
               View and manage transaction records from your database.
             </p>
           </header>
+
+          <AICommandPanel />
 
           {/* Transaction Summary */}
           <section className="mt-8 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">

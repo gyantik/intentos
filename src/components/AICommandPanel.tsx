@@ -103,6 +103,36 @@ export default function AICommandPanel() {
     setSteps([]);
 
     try {
+      let context:
+        | {
+            status?: string;
+            q?: string;
+            from?: string;
+            to?: string;
+          }
+        | undefined;
+
+      if (window.location.pathname === "/transactions") {
+        const searchParams = new URLSearchParams(window.location.search);
+        const filters: {
+          status?: string;
+          q?: string;
+          from?: string;
+          to?: string;
+        } = {};
+
+        for (const key of ["status", "q", "from", "to"] as const) {
+          const value = searchParams.get(key);
+          if (value) {
+            filters[key] = value;
+          }
+        }
+
+        if (Object.keys(filters).length > 0) {
+          context = filters;
+        }
+      }
+
       const res = await fetch("/api/ai", {
         method: "POST",
         headers: {
@@ -111,6 +141,7 @@ export default function AICommandPanel() {
         },
         body: JSON.stringify({
           command: command.trim(),
+          context,
         }),
       });
 
