@@ -175,18 +175,40 @@ export default async function Home({
     },
   ];
 
-  // Prepare payment method chart data.
-  const methodData = allMethods
-    .map((item) => ({
-      method: item.paymentMethod.replace("_", " "),
-      count: item._count._all,
-      percentage:
-        total > 0
-          ? Math.round((item._count._all / total) * 100)
-          : 0,
-    }))
-    .sort((a, b) => b.count - a.count);
+   // Prepare payment method chart data.
+  // Percentages use the "largest remainder" method so they always add up to 100.
+  const methodCounts = allMethods.map((item) => ({
+    method: item.paymentMethod.replace("_", " "),
+    count: item._count._all,
+  }));
 
+  const methodTotal = methodCounts.reduce((sum, m) => sum + m.count, 0);
+
+  const exactShares = methodCounts.map((m) =>
+    methodTotal > 0 ? (m.count / methodTotal) * 100 : 0
+  );
+
+  const roundedShares = exactShares.map(Math.floor);
+
+  let leftover =
+    methodTotal > 0
+      ? 100 - roundedShares.reduce((a, b) => a + b, 0)
+      : 0;
+
+  exactShares
+    .map((share, index) => ({ index, remainder: share - Math.floor(share) }))
+    .sort((a, b) => b.remainder - a.remainder)
+    .forEach(({ index }) => {
+      if (leftover > 0) {
+        roundedShares[index] += 1;
+        leftover -= 1;
+      }
+    });
+
+  const methodData = methodCounts
+    .map((m, index) => ({ ...m, percentage: roundedShares[index] }))
+    .sort((a, b) => b.count - a.count);
+    
   const maxMethodCount = Math.max(
     ...methodData.map((item) => item.count),
     1
@@ -417,8 +439,10 @@ export default async function Home({
                           <div
                             className="h-full rounded-full bg-indigo-500"
                             style={{
-                              width: `${
-                                (item.count / maxMethodCount) * 100
+                                                            width: `${
+                                total > 0
+                                  ? (item.count / total) * 100
+                                  : 0
                               }%`,
                             }}
                           />
