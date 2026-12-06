@@ -226,18 +226,6 @@ Rules:
         {
           error: `${validation.reason} Try something like: "Show failed payments from November".`,
           needsClarification: true,
-          clarification: {
-            question: `${validation.reason} What would you like to do?`,
-            options: [
-              { label: "Show failed payments", command: "Show failed payments" },
-              { label: "Show pending payments", command: "Show pending payments" },
-              { label: "Show successful payments", command: "Show successful payments" },
-              { label: "Analyze failed payments", command: "Analyze failed payments" },
-              ...(selectedRole === "ADMIN"
-                ? [{ label: "Export failed payments", command: "Export failed payments" }]
-                : []),
-            ],
-          },
           steps,
         },
         { status: 422 }
@@ -295,9 +283,11 @@ Rules:
 
     steps.push({ label: "Check permission", status: "done" });
 
-    // Plain searches navigate to /transactions. Analysis and reports still
-    // show their results in the panel for now (multi-step plans come later).
-    const shouldNavigate = !shouldAnalyze && !shouldExport;
+    // Plain searches and analysis navigate to /transactions; exports do not.
+    const shouldNavigate = !shouldExport;
+    const navigationUrl = shouldAnalyze
+      ? buildTransactionsUrl({ ...filters, status: "FAILED" })
+      : buildTransactionsUrl(filters);
 
     // Same shape the panel already expects, built from VALIDATED values.
     const interpretation = {
@@ -531,7 +521,11 @@ Rules:
       interpretation,
       steps,
       navigation: shouldNavigate
-        ? { url: buildTransactionsUrl(filters) }
+        ? {
+            url: shouldAnalyze
+              ? `${navigationUrl}${navigationUrl.includes("?") ? "&" : "?"}analyze=1`
+              : navigationUrl,
+          }
         : null,
       results: {
         total: transactions.length,

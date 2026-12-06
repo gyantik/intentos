@@ -22,9 +22,11 @@ export default async function TransactionsPage({
     q?: string;
     from?: string;
     to?: string;
+    analyze?: string;
   }>;
 }) {
   const params = await searchParams;
+  const analyzing = params.analyze === "1";
 
   const status = STATUSES.find(
     (s) => s === params.status
@@ -54,7 +56,7 @@ export default async function TransactionsPage({
     : undefined;
 
   const where = {
-    ...(status && { status }),
+    ...(analyzing ? { status: "FAILED" as const } : status && { status }),
     ...((validDate || endOfTo) && {
       createdAt: {
         ...(validDate && { gte: validDate }),
@@ -89,7 +91,7 @@ export default async function TransactionsPage({
   const exportHref =
     `/api/transactions/export?${exportParams.toString()}`;
 
-  const [total, transactions] = await Promise.all([
+  const [total, transactions, amountResult, groupedReasons] = await Promise.all([
     prisma.transaction.count({ where }),
 
     prisma.transaction.findMany({
@@ -99,7 +101,70 @@ export default async function TransactionsPage({
       },
       take: 100,
     }),
+
+    analyzing
+      ? prisma.transaction.aggregate({
+          where,
+          _sum: { amount: true },
+        })
+      : Promise.resolve(null),
+
+    analyzing
+      ? prisma.transaction.groupBy({
+          by: ["failureReason"],
+          where,
+          _count: { _all: true },
+          _sum: { amount: true },
+        })
+      : Promise.resolve(null),
   ]);
+
+  const totalFailed = total;
+  const totalAmount = Number(amountResult?._sum.amount ?? 0);
+  const sortedBreakdown = (groupedReasons ?? [])
+    .map((group) => ({
+      reason: group.failureReason || "Unspecified",
+      count: group._count._all,
+      amount: Number(group._sum.amount ?? 0),
+    }))
+    .sort((a, b) => b.count - a.count);
+  const percentageShares = sortedBreakdown.map((item) => {
+    const exactPercentage =
+      totalFailed > 0 ? (item.count / totalFailed) * 100 : 0;
+    const percentage = Math.floor(exactPercentage);
+
+    return {
+      ...item,
+      percentage,
+      decimalPart: exactPercentage - percentage,
+    };
+  });
+  const remainingPercentage =
+    totalFailed > 0
+      ? 100 -
+        percentageShares.reduce(
+          (sum, item) => sum + item.percentage,
+          0
+        )
+      : 0;
+
+  [...percentageShares]
+    .sort((a, b) => b.decimalPart - a.decimalPart)
+    .slice(0, remainingPercentage)
+    .forEach((item) => {
+      item.percentage += 1;
+    });
+
+  const breakdown = percentageShares.map(
+    ({ decimalPart, ...item }) => item
+  );
+  const highestCount = breakdown[0]?.count ?? 0;
+  const mostCommon =
+    highestCount > 0
+      ? breakdown
+          .filter((item) => item.count === highestCount)
+          .map((item) => item.reason)
+      : [];
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
@@ -166,6 +231,82 @@ export default async function TransactionsPage({
           </header>
 
           <AICommandPanel />
+
+          {analyzing && (
+            <section className="mt-8 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+              <h3 className="text-lg font-bold">Failure Analysis</h3>
+
+              <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+                  <p className="text-xs text-slate-500">Failed payments</p>
+                  <p className="mt-1 text-xl font-bold text-slate-900">
+                    {totalFailed}
+                  </p>
+                </div>
+
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+                  <p className="text-xs text-slate-500">Total failed amount</p>
+                  <p className="mt-1 text-xl font-bold text-slate-900">
+                    {formatINR(totalAmount)}
+                  </p>
+                </div>
+
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+                  <p className="text-xs text-slate-500">Most common reason</p>
+                  <p className="mt-1 text-sm font-bold text-slate-900">
+                    {mostCommon.length > 0
+                      ? mostCommon.join(", ")
+                      : "No failures found"}
+                  </p>
+                </div>
+              </div>
+
+              {totalFailed === 0 ? (
+                <p className="mt-4 rounded-lg bg-slate-50 p-4 text-sm text-slate-500">
+                  No failed payments found for these filters.
+                </p>
+              ) : (
+                <div className="mt-5 overflow-x-auto rounded-lg border border-slate-200">
+                  <table className="w-full min-w-[560px] text-left text-sm">
+                    <thead className="bg-slate-50 text-slate-500">
+                      <tr>
+                        <th className="p-3">Reason</th>
+                        <th className="p-3">Count</th>
+                        <th className="p-3">Amount</th>
+                        <th className="p-3">Share</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {breakdown.map((item, index) => (
+                        <tr key={`${item.reason}-${index}`}>
+                          <td className="p-3 font-medium text-slate-800">
+                            {item.reason}
+                          </td>
+                          <td className="p-3 text-slate-600">{item.count}</td>
+                          <td className="p-3 text-slate-600">
+                            {formatINR(item.amount)}
+                          </td>
+                          <td className="p-3">
+                            <div className="flex items-center gap-2">
+                              <div className="h-1.5 w-24 overflow-hidden rounded-full bg-slate-200">
+                                <div
+                                  className="h-full rounded-full bg-blue-600"
+                                  style={{ width: `${item.percentage}%` }}
+                                />
+                              </div>
+                              <span className="text-xs text-slate-500">
+                                {item.percentage}%
+                              </span>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          )}
 
           {/* Transaction Summary */}
           <section className="mt-8 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
