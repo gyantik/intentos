@@ -225,7 +225,19 @@ Rules:
       return NextResponse.json(
         {
           error: `${validation.reason} Try something like: "Show failed payments from November".`,
-          needsClarification: true,
+                    needsClarification: true,
+          clarification: {
+            question: `${validation.reason} What would you like to do?`,
+            options: [
+              { label: "Show failed payments", command: "Show failed payments" },
+              { label: "Show pending payments", command: "Show pending payments" },
+              { label: "Show successful payments", command: "Show successful payments" },
+              { label: "Analyze failed payments", command: "Analyze failed payments" },
+              ...(selectedRole === "ADMIN"
+                ? [{ label: "Export failed payments", command: "Export failed payments" }]
+                : []),
+            ],
+          },
           steps,
         },
         { status: 422 }
