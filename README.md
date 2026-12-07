@@ -7,7 +7,7 @@
 Intent-based navigation for a payments dashboard: type a goal, and IntentOS validates it, checks permissions, and operates the **real application**, instead of answering in a chat box.
 
 [![Live demo](https://img.shields.io/badge/Live_demo-intentos--six.vercel.app-2f7d5b?style=for-the-badge)](https://intentos-six.vercel.app)
-[![Demo video](https://img.shields.io/badge/Demo_video-watch-e0607f?style=for-the-badge)](ADD_VIDEO_LINK_HERE)
+[![Demo video](https://img.shields.io/badge/Demo_video-watch-e0607f?style=for-the-badge)]([ADD_VIDEO_LINK_HERE](https://drive.google.com/file/d/1ImDRMk2UlfDtZ9ULRvWKsoDp6PvwN28C/view?usp=sharing))
 
 ![Next.js](https://img.shields.io/badge/Next.js_16-000000?logo=nextdotjs&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)
